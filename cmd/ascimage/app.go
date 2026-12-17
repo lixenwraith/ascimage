@@ -84,7 +84,6 @@ type app struct {
 	w, h  int
 	cells []terminal.Cell
 	th    tui.Theme
-	pal   palette
 	start time.Time
 	quit  bool
 
@@ -144,7 +143,7 @@ func runTUI(path string, lk look, start view, status bool, termMode terminal.Col
 	w, h := term.Size()
 	a := &app{
 		term: term, w: w, h: h, start: time.Now(),
-		th: tui.ThemeFor(term.ColorMode()), pal: paletteFor(term.ColorMode()),
+		th: themeFor(term.ColorMode()),
 		lk: lk, status: status, startView: start, vw: start,
 		br: browser{marks: map[string]bool{}},
 	}
@@ -353,7 +352,7 @@ func (a *app) wanted() []string {
 
 func (a *app) say(sev tui.ToastSeverity, msg string) {
 	o := tui.DefaultToastOpts(msg, sev)
-	o.Position, o.Style, o.MaxWidth = tui.ToastBottomRight, tui.ToastStyleRounded, max(20, a.w-4)
+	o.Position, o.Style, o.MaxWidth, o.Theme = tui.ToastBottomRight, tui.ToastStyleRounded, max(20, a.w-4), a.th
 	a.toast, a.toastTill = o, time.Now().Add(toastFor)
 }
 

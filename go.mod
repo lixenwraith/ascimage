@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/lixenwraith/color v0.1.9
-	github.com/lixenwraith/terminal v0.11.1
+	github.com/lixenwraith/terminal v0.15.0
 )
 
 require (
