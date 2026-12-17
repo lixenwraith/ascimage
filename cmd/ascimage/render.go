@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -12,45 +13,55 @@ import (
 	"github.com/lixenwraith/terminal/tui"
 )
 
-// palette is the chrome's colors; on 16 colors and none the cursor row is
-// reversed too, as an RGB of its own may land on the panel's entry
-type palette struct {
-	bg, fg, dim, accent, accent2, bar, barFg, sel, border, ok, warn color.RGB
-	reverse                                                         bool
+// theme is the chrome at 256 colors and more; on 16 and none the terminal
+// module's theme for the tier draws it, so a selection reverses there
+var theme = tui.Theme{
+	Text:     tui.Style{Fg: color.RGB{R: 192, G: 202, B: 245}, Bg: color.RGB{R: 26, G: 27, B: 38}},
+	Muted:    tui.Style{Fg: color.RGB{R: 86, G: 95, B: 137}},
+	Accent:   tui.Style{Fg: color.RGB{R: 122, G: 162, B: 247}, Attr: terminal.AttrBold},
+	Error:    tui.Style{Fg: color.RGB{R: 247, G: 118, B: 142}},
+	Success:  tui.Style{Fg: color.RGB{R: 158, G: 206, B: 106}},
+	Warning:  tui.Style{Fg: color.RGB{R: 224, G: 175, B: 104}},
+	Border:   tui.Style{Fg: color.RGB{R: 59, G: 66, B: 97}},
+	Selected: tui.Style{Bg: color.RGB{R: 45, G: 50, B: 80}},
+	Input:    tui.Style{Bg: color.RGB{R: 22, G: 22, B: 30}},
+	Raised:   tui.Style{Bg: color.RGB{R: 22, G: 22, B: 30}},
+	Bar:      tui.Style{Bg: color.RGB{R: 22, G: 22, B: 30}},
+	Cursor:   tui.Style{Fg: color.RGB{R: 26, G: 27, B: 38}, Bg: color.RGB{R: 192, G: 202, B: 245}},
+	Button:   tui.Style{Bg: color.RGB{R: 45, G: 50, B: 80}},
 }
 
-func paletteFor(mode terminal.ColorMode) palette {
-	return palette{
-		bg: color.RGB{R: 26, G: 27, B: 38}, fg: color.RGB{R: 192, G: 202, B: 245},
-		dim: color.RGB{R: 86, G: 95, B: 137}, accent: color.RGB{R: 122, G: 162, B: 247},
-		accent2: color.RGB{R: 187, G: 154, B: 247}, bar: color.RGB{R: 22, G: 22, B: 30},
-		barFg: color.RGB{R: 140, G: 152, B: 200}, sel: color.RGB{R: 45, G: 50, B: 80},
-		border: color.RGB{R: 59, G: 66, B: 97}, ok: color.RGB{R: 158, G: 206, B: 106},
-		warn:    color.RGB{R: 224, G: 175, B: 104},
-		reverse: mode == terminal.ColorMode16 || mode == terminal.ColorModeNone,
+// themeFor fills every role in: the chrome reads roles itself as well as
+// handing the theme to widgets
+func themeFor(mode terminal.ColorMode) tui.Theme {
+	if mode == terminal.ColorMode16 || mode == terminal.ColorModeNone {
+		return tui.ThemeFor(mode).Full()
 	}
+	return theme.Full()
+}
+
+func with(s tui.Style, attr terminal.Attr) tui.Style {
+	s.Attr |= attr
+	return s
 }
 
 // backdrops are what shows under an image's transparent cells and around it
 var backdrops = []struct {
 	name string
-	a, b color.RGB // a checker's two squares; a plain backdrop is one
+	a, b tui.Style // a checker's two squares, a plain backdrop one; unset, the panel
 }{
-	{"panel", color.RGB{R: 26, G: 27, B: 38}, color.RGB{R: 26, G: 27, B: 38}},
-	{"black", color.RGB{}, color.RGB{}},
-	{"white", color.RGB{R: 255, G: 255, B: 255}, color.RGB{R: 255, G: 255, B: 255}},
-	{"checker", color.RGB{R: 102, G: 102, B: 102}, color.RGB{R: 153, G: 153, B: 153}},
+	{"panel", tui.Style{}, tui.Style{}},
+	{"black", tui.Style{}.Opaque(), tui.Style{}.Opaque()},
+	{"white", tui.Style{Bg: color.RGB{R: 255, G: 255, B: 255}}, tui.Style{Bg: color.RGB{R: 255, G: 255, B: 255}}},
+	{"checker", tui.Style{Bg: color.RGB{R: 102, G: 102, B: 102}}, tui.Style{Bg: color.RGB{R: 153, G: 153, B: 153}}},
 }
 
 func (a *app) fillBackdrop(r tui.Region) {
 	bd := backdrops[a.backdrop]
+	sq := [2]tui.Style{cmp.Or(bd.a, a.th.Text), cmp.Or(bd.b, a.th.Text)}
 	for y := range r.H {
 		for x := range r.W {
-			c := bd.a
-			if (x/2+y)%2 == 1 {
-				c = bd.b
-			}
-			r.CellOpaque(x, y, ' ', a.pal.fg, c, terminal.AttrNone)
+			r.CellStyled(x, y, ' ', sq[(x/2+y)%2])
 		}
 	}
 }
@@ -77,9 +88,9 @@ func (a *app) render() {
 		a.cells = make([]terminal.Cell, w*h)
 	}
 	root := tui.NewRegion(a.cells, w, 0, 0, w, h)
-	root.Fill(a.pal.bg)
+	root.FillStyle(a.th.Text)
 	if w < 20 || h < 4 {
-		root.Text(0, 0, tui.Truncate("too small: q quits", w), a.pal.warn, a.pal.bg, terminal.AttrBold)
+		root.TextFit(0, 0, w, "too small: q quits", tui.AlignLeft, with(a.th.Warning, terminal.AttrBold))
 		a.term.Flush(a.cells, w, h)
 		return
 	}
@@ -95,7 +106,7 @@ func (a *app) render() {
 		a.ex.render(a, root)
 	case ovConfirm:
 		root.ConfirmDialog(a.confirm, tui.ConfirmOpts{Title: "Overwrite", Message: a.confirmMsg,
-			YesLabel: "Overwrite", NoLabel: "Keep", Destructive: true})
+			YesLabel: "Overwrite", NoLabel: "Keep", Destructive: true, Theme: a.th})
 	}
 	if time.Now().Before(a.toastTill) {
 		root.Toast(a.toast)
@@ -107,17 +118,17 @@ func (a *app) render() {
 // by side, or the preview under the list in a tall narrow pane, or one of
 // them alone, Tab choosing which
 func (a *app) renderBrowse(root tui.Region) {
-	header, rest := tui.SplitVFixed(root, 1)
-	body, footer := tui.SplitVFixed(rest, rest.H-1)
+	header, rest := tui.Dock(root, tui.SideTop, 1)
+	footer, body := tui.Dock(rest, tui.SideBottom, 1)
 	a.renderHeader(header)
 	a.geom.list, a.geom.preview = rect{}, rect{}
 	switch {
 	case body.W >= 64:
-		list, preview := tui.SplitHFixed(body, max(22, min(48, body.W*34/100)))
+		list, preview := tui.Dock(body, tui.SideLeft, max(22, min(48, body.W*34/100)))
 		a.renderList(list)
 		a.renderPreview(preview)
 	case body.H >= 14:
-		list, preview := tui.SplitVFixed(body, max(4, min(12, body.H*40/100)))
+		list, preview := tui.Dock(body, tui.SideTop, max(4, min(12, body.H*40/100)))
 		a.renderList(list)
 		a.renderPreview(preview)
 	case a.showPreview:
@@ -138,25 +149,25 @@ var browseHints = [][2]string{
 }
 
 func (a *app) renderHeader(r tui.Region) {
-	r.Fill(a.pal.bar)
-	r.Text(0, 0, " ascimage ", a.pal.bg, a.pal.accent, terminal.AttrBold)
+	bold := with(a.th.Text, terminal.AttrBold)
+	r.FillStyle(a.th.On(a.th.Bar))
+	r.TextStyled(0, 0, " ascimage ", with(a.th.Accent, terminal.AttrReverse))
 	pos := "0/0"
 	if n := len(a.br.rows); n > 0 {
 		pos = fmt.Sprintf("%d/%d", a.br.cursor+1, n)
 	}
-	hint := tui.Style{Fg: a.pal.dim}
 	sections := []tui.BarSection{
-		{Label: "sort ", Value: a.br.sortBy.String(), LabelStyle: hint, ValueStyle: tui.Style{Fg: a.pal.barFg}, Priority: 0},
-		{Value: modeName(a.lk.mode), ValueStyle: tui.Style{Fg: a.pal.barFg}, Priority: 1},
-		{Value: depthName(a.lk.depth), ValueStyle: tui.Style{Fg: a.pal.barFg}, Priority: 1},
-		{Value: pos, ValueStyle: tui.Style{Fg: a.pal.fg, Attr: terminal.AttrBold}, Priority: 3},
+		{Label: "sort ", Value: a.br.sortBy.String(), Priority: 0},
+		{Value: modeName(a.lk.mode), Priority: 1},
+		{Value: depthName(a.lk.depth), Priority: 1},
+		{Value: pos, ValueStyle: bold, Priority: 3},
 	}
 	if n := len(a.br.marks); n > 0 {
-		sections = append(sections, tui.BarSection{Label: "marked ", Value: fmt.Sprint(n), LabelStyle: hint, ValueStyle: tui.Style{Fg: a.pal.ok}, Priority: 2})
+		sections = append(sections, tui.BarSection{Label: "marked ", Value: fmt.Sprint(n), ValueStyle: a.th.Success, Priority: 2})
 	}
 	bw := min(barWidth(sections), (r.W-10)/2)
-	r.Sub(r.W-bw, 0, bw, 1).StatusBar(0, sections, tui.BarOpts{Bg: a.pal.bar, Align: tui.BarAlignRight})
-	r.Text(11, 0, tailTruncate(a.br.dir, r.W-12-bw), a.pal.fg, a.pal.bar, terminal.AttrBold)
+	r.Sub(r.W-bw, 0, bw, 1).StatusBar(0, sections, tui.BarOpts{Align: tui.BarAlignRight, Theme: a.th})
+	r.TextStyled(11, 0, tailTruncate(a.br.dir, r.W-12-bw), a.th.Ink(bold, a.th.Bar))
 }
 
 // barWidth is the row a status bar's sections take whole, its padding and
@@ -170,25 +181,23 @@ func barWidth(sections []tui.BarSection) int {
 }
 
 func (a *app) renderHints(r tui.Region, hints [][2]string) {
-	r.Fill(a.pal.bar)
+	ks, ls := with(a.th.Accent, terminal.AttrReverse), a.th.Faint(a.th.Muted, a.th.Bar)
+	r.FillStyle(a.th.On(a.th.Bar))
 	x := 1
 	for _, h := range hints {
 		key, label := " "+h[0]+" ", h[1]+"  "
 		if x+tui.RuneLen(key)+tui.RuneLen(label) > r.W {
 			break
 		}
-		r.Text(x, 0, key, a.pal.bg, a.pal.accent, terminal.AttrBold)
+		r.TextStyled(x, 0, key, ks)
 		x += tui.RuneLen(key)
-		r.Text(x, 0, label, a.pal.dim, a.pal.bar, terminal.AttrNone)
+		r.TextStyled(x, 0, label, ls)
 		x += tui.RuneLen(label)
 	}
 }
 
 func (a *app) renderFilter(r tui.Region) {
-	st := tui.DefaultTextFieldStyle()
-	st.TextBg, st.PrefixFg, st.TextFg = a.pal.bar, a.pal.accent, a.pal.fg
-	st.CursorBg, st.CursorFg = a.pal.fg, a.pal.bg
-	r.TextField(a.filterTF, tui.TextFieldOpts{Prefix: "/", Border: tui.LineNone, Focused: true, Style: st, Placeholder: "filter names"})
+	r.TextField(a.filterTF, tui.TextFieldOpts{Prefix: "/", Border: tui.LineNone, Focused: true, Placeholder: "filter names", Theme: a.th})
 }
 
 func (a *app) renderList(r tui.Region) {
@@ -197,7 +206,7 @@ func (a *app) renderList(r tui.Region) {
 	if b.filter != "" {
 		title += " /" + b.filter
 	}
-	in := r.Pane(tui.PaneOpts{Title: title, Border: tui.LineRounded, BorderFg: a.pal.border, TitleFg: a.pal.accent, Bg: a.pal.bg})
+	in := r.Pane(tui.PaneOpts{Title: title, Border: tui.LineRounded, Theme: a.th})
 	if in.W < 4 || in.H < 1 {
 		return
 	}
@@ -206,13 +215,13 @@ func (a *app) renderList(r tui.Region) {
 	b.scroll = tui.AdjustScroll(b.cursor, b.scroll, list.H, len(b.rows))
 	switch {
 	case b.err != nil:
-		list.TextBlock(1, 0, b.err.Error(), a.pal.warn, a.pal.bg, terminal.AttrNone)
+		list.TextBlockStyled(1, 0, b.err.Error(), a.th.Warning)
 		return
 	case len(b.rows) == 0 && b.filter != "":
-		list.TextCenter(list.H/2, "nothing matches /"+b.filter, a.pal.dim, a.pal.bg, terminal.AttrNone)
+		list.TextFit(0, list.H/2, list.W, "nothing matches /"+b.filter, tui.AlignCenter, a.th.Muted)
 		return
 	case len(b.rows) == 0:
-		list.TextCenter(list.H/2, "no images or folders", a.pal.dim, a.pal.bg, terminal.AttrNone)
+		list.TextFit(0, list.H/2, list.W, "no images or folders", tui.AlignCenter, a.th.Muted)
 		return
 	}
 	sizeW := 0
@@ -225,42 +234,36 @@ func (a *app) renderList(r tui.Region) {
 			break
 		}
 		e := b.all[b.rows[row]]
-		fg, attr, name := a.pal.fg, terminal.AttrNone, e.name
+		ink, name := a.th.Text, e.name
 		switch {
 		case e.dir:
-			fg, attr, name = a.pal.accent, terminal.AttrBold, name+"/"
+			ink, name = a.th.Accent, name+"/"
 		case isAIMG(e.name):
-			fg = a.pal.accent2
+			ink = a.th.Accent
+			ink.Attr &^= terminal.AttrBold // ascimage's own files, set apart from folders and rasters
 		}
 		if strings.HasPrefix(e.name, ".") {
-			attr |= terminal.AttrDim
+			ink.Attr |= terminal.AttrDim
 		}
-		bg, mark := a.pal.bg, ' '
+		// On a reversed surface every ink draws as the surface, one bar
+		surface, mark := a.th.Text, ' '
 		if row == b.cursor {
-			bg, mark = a.pal.sel, '▸'
-			if a.pal.reverse {
-				attr |= terminal.AttrReverse
-			}
+			surface, mark = a.th.Selected, '▸'
 		}
-		for x := range list.W {
-			list.CellOpaque(x, y, ' ', fg, bg, attr&terminal.AttrReverse)
-		}
-		list.Cell(0, y, mark, a.pal.accent, bg, attr&terminal.AttrReverse)
+		list.Sub(0, y, list.W, 1).FillStyle(a.th.On(surface))
+		list.CellStyled(0, y, mark, a.th.Ink(a.th.Accent, surface))
 		if b.marks[e.name] {
-			list.Cell(1, y, '●', a.pal.ok, bg, attr&terminal.AttrReverse)
+			list.CellStyled(1, y, '●', a.th.Ink(a.th.Success, surface))
 		}
-		list.Text(2, y, tui.Truncate(name, list.W-3-sizeW), fg, bg, attr)
+		list.TextFit(2, y, list.W-3-sizeW, name, tui.AlignLeft, a.th.Ink(ink, surface))
 		if sizeW > 0 && !e.dir {
-			sz, szFg := humanSize(e.size), a.pal.dim
-			if attr&terminal.AttrReverse != 0 {
-				szFg = fg // reversed, dim would read as a second bar
-			}
-			list.Text(list.W-tui.RuneLen(sz)-1, y, sz, szFg, bg, attr&terminal.AttrReverse)
+			sz := humanSize(e.size)
+			list.TextStyled(list.W-tui.RuneLen(sz)-1, y, sz, a.th.Faint(a.th.Muted, surface))
 		}
 	}
 	if len(b.rows) > list.H {
 		bar := in.Sub(in.W-1, 0, 1, in.H)
-		bar.ScrollBar(0, b.scroll, bar.H, len(b.rows), a.pal.border)
+		bar.ScrollBar(0, b.scroll, bar.H, len(b.rows), tui.ScrollBarOpts{Theme: a.th})
 	}
 }
 
@@ -270,7 +273,9 @@ func (a *app) renderPreview(r tui.Region) {
 	if ok {
 		title = e.name
 	}
-	in := r.Pane(tui.PaneOpts{Title: title, Border: tui.LineSingle, BorderFg: a.pal.border, TitleFg: a.pal.dim, Bg: a.pal.bg})
+	th := a.th
+	th.Accent = th.Muted // the title gives way to the list's
+	in := r.Pane(tui.PaneOpts{Title: title, Border: tui.LineSingle, Theme: th})
 	if in.W < 2 || in.H < 1 {
 		return
 	}
@@ -279,25 +284,25 @@ func (a *app) renderPreview(r tui.Region) {
 		return
 	}
 	if e.dir {
-		in.TextCenter(in.H/2, "a folder: ↵ opens it", a.pal.dim, a.pal.bg, terminal.AttrNone)
+		in.TextFit(0, in.H/2, in.W, "a folder: ↵ opens it", tui.AlignCenter, a.th.Muted)
 		return
 	}
 	area, info := in, tui.Region{}
 	if in.H >= 3 {
-		area, info = tui.SplitVFixed(in, in.H-1)
+		info, area = tui.Dock(in, tui.SideBottom, 1)
 	}
 	s, err := a.source(a.pathOf(e))
 	switch {
 	case err != nil:
-		in.TextBlock(1, 0, errText(a.pathOf(e), err), a.pal.warn, a.pal.bg, terminal.AttrNone)
+		in.TextBlockStyled(1, 0, errText(a.pathOf(e), err), a.th.Warning)
 	case s == nil:
-		in.Spinner(in.W/2-5, in.H/2, a.spinner(), a.pal.accent2)
-		in.Text(in.W/2-3, in.H/2, "decoding", a.pal.dim, a.pal.bg, terminal.AttrNone)
+		in.Spinner(in.W/2-5, in.H/2, a.spinner(), a.th)
+		in.TextStyled(in.W/2-3, in.H/2, "decoding", a.th.Muted)
 	default:
 		v := newView(true, 100)
 		f := v.frame(s, area.W, area.H, a.lk)
 		a.drawFrame(area, s, f, &a.pwin)
-		info.Text(0, 0, tui.Truncate(a.describe(s, f), info.W), a.pal.dim, a.pal.bg, terminal.AttrNone)
+		info.TextFit(0, 0, info.W, a.describe(s, f), tui.AlignLeft, a.th.Muted)
 	}
 }
 
@@ -313,16 +318,16 @@ func (a *app) describe(s *source, f frame) string {
 func (a *app) renderView(root tui.Region) {
 	area, bar := root, tui.Region{}
 	if a.status {
-		area, bar = tui.SplitVFixed(root, root.H-1)
+		bar, area = tui.Dock(root, tui.SideBottom, 1)
 	}
 	s, err := a.source(a.viewing)
 	var f frame
 	switch {
 	case err != nil:
-		area.TextBlock(1, area.H/2, errText(a.viewing, err), a.pal.warn, a.pal.bg, terminal.AttrNone)
+		area.TextBlockStyled(1, area.H/2, errText(a.viewing, err), a.th.Warning)
 	case s == nil:
-		area.Spinner(area.W/2-5, area.H/2, a.spinner(), a.pal.accent2)
-		area.Text(area.W/2-3, area.H/2, "decoding", a.pal.dim, a.pal.bg, terminal.AttrNone)
+		area.Spinner(area.W/2-5, area.H/2, a.spinner(), a.th)
+		area.TextStyled(area.W/2-3, area.H/2, "decoding", a.th.Muted)
 	default:
 		f = a.vw.frame(s, area.W, area.H, a.lk)
 		a.drawFrame(area, s, f, &a.vwin)
@@ -330,13 +335,10 @@ func (a *app) renderView(root tui.Region) {
 	if !a.status {
 		return
 	}
-	bar.Fill(a.pal.bar)
-	hint := tui.Style{Fg: a.pal.dim}
-	val := tui.Style{Fg: a.pal.barFg}
-	sections := []tui.BarSection{{Value: filepath.Base(a.viewing), ValueStyle: tui.Style{Fg: a.pal.fg, Attr: terminal.AttrBold}, Priority: 4}}
+	sections := []tui.BarSection{{Value: filepath.Base(a.viewing), ValueStyle: with(a.th.Text, terminal.AttrBold), Priority: 4}}
 	if rows := a.imageRows(); a.viewingRow() >= 0 {
 		k := slices.Index(rows, a.viewingRow())
-		sections = append(sections, tui.BarSection{Value: fmt.Sprintf("%d/%d", k+1, len(rows)), ValueStyle: val, Priority: 2})
+		sections = append(sections, tui.BarSection{Value: fmt.Sprintf("%d/%d", k+1, len(rows)), Priority: 2})
 	}
 	if s != nil {
 		zoom := fmt.Sprintf("%d%%", f.percent(s, a.lk))
@@ -349,16 +351,16 @@ func (a *app) renderView(root tui.Region) {
 			dims, mode = fmt.Sprintf("%dx%d cells", s.w, s.h), modeName(s.dual.RenderMode)
 		}
 		sections = append(sections,
-			tui.BarSection{Value: dims, ValueStyle: val, Priority: 1},
-			tui.BarSection{Value: zoom, ValueStyle: tui.Style{Fg: a.pal.accent}, Priority: 3},
-			tui.BarSection{Value: mode, ValueStyle: val, Priority: 1},
-			tui.BarSection{Value: depthName(a.lk.depth), ValueStyle: val, Priority: 1})
+			tui.BarSection{Value: dims, Priority: 1},
+			tui.BarSection{Value: zoom, ValueStyle: a.th.Accent, Priority: 3},
+			tui.BarSection{Value: mode, Priority: 1},
+			tui.BarSection{Value: depthName(a.lk.depth), Priority: 1})
 		if f.overflows() {
-			sections = append(sections, tui.BarSection{Label: "at ", Value: fmt.Sprintf("%d,%d", max(0, f.ox), max(0, f.oy)), LabelStyle: hint, ValueStyle: val, Priority: 0})
+			sections = append(sections, tui.BarSection{Label: "at ", Value: fmt.Sprintf("%d,%d", max(0, f.ox), max(0, f.oy)), Priority: 0})
 		}
 	}
-	sections = append(sections, tui.BarSection{Label: "? ", Value: "keys", LabelStyle: tui.Style{Fg: a.pal.accent}, ValueStyle: hint, Priority: 2})
-	bar.StatusBar(0, sections, tui.BarOpts{Bg: a.pal.bar, Align: tui.BarAlignLeft})
+	sections = append(sections, tui.BarSection{Label: "? ", Value: "keys", LabelStyle: a.th.Accent, ValueStyle: a.th.Muted, Priority: 2})
+	bar.StatusBar(0, sections, tui.BarOpts{Align: tui.BarAlignLeft, Theme: a.th})
 }
 
 var (
@@ -389,10 +391,8 @@ func (a *app) renderHelp(root tui.Region) {
 	}
 	keys = append(append([][2]string{}, keys...), lookKeys...)
 	box := tui.Center(root, min(64, root.W-2), min(len(keys)+4, root.H-2))
-	in := box.Modal(tui.ModalOpts{Title: title, Hint: "any key closes", Border: tui.LineRounded,
-		BorderFg: a.pal.accent, TitleFg: a.pal.fg, HintFg: a.pal.dim, Bg: a.pal.bar})
-	ks := tui.Style{Fg: a.pal.accent, Bg: a.pal.bar, Attr: terminal.AttrBold}
-	vs := tui.Style{Fg: a.pal.fg, Bg: a.pal.bar}
+	in := box.Modal(tui.ModalOpts{Title: title, Hint: "any key closes", Border: tui.LineRounded, Theme: a.th})
+	ks, vs := a.th.Ink(a.th.Accent, a.th.Raised), a.th.On(a.th.Raised)
 	for i, kv := range keys {
 		in.KeyValueColumn(i+1, 18, kv[0], kv[1], ks, vs, ' ')
 	}

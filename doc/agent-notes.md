@@ -17,8 +17,8 @@ topic; delete a note that proves wrong or that a document now states.
 ## Looking at the TUI without a device
 
 - Run the command in a tmux pane, `COLORTERM=truecolor TERM=xterm-256color` for
-  true color, `TERM=linux COLORTERM=` for a console's 16, and drive it with
-  `tmux send-keys`; `tmux resize-window -x W -y H` walks the layouts (64 columns
+  true color, `TERM=linux COLORTERM=` for a console's 16, `NO_COLOR=1` for none,
+  and drive it with `tmux send-keys`; `tmux resize-window -x W -y H` walks the layouts (64 columns
   side by side, a tall narrow pane stacked, under 20x4 too small).
 - `tmux capture-pane -p` reads the screen as text, and the status line alone says
   the zoom, the grid and where the view is; `-e` keeps the SGR colors. A
