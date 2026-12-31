@@ -105,7 +105,7 @@ The package `ascimage`, at the module root, has no state:
   `ConvertImage`'s, so a viewer converts only what it shows.
 - `ConvertImageDual(img, width, mode, aspect)`: a `*DualModeImage`, each cell in
   true color and 256 colors, with transparency; `ToConvertedImage(colorMode)`
-  picks one, 16 colors as the ANSI 16 nearest the true colors.
+  picks one, 16 colors as the ANSI 16 of the true colors' hues.
 - `WriteDualMode(w, img)` writes a plain `.aimg`, `ReadDualMode(r)` reads
   either form by its bytes, `SaveDualMode(path, img)` gzips when the path ends
   in `.aimgz`, `LoadDualMode(path)`, `Gzipped(head)`.

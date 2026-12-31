@@ -57,7 +57,7 @@ func (c *DualCell) index(mode RenderMode) {
 }
 
 // cell is c drawn in a color mode: true color as it is, 256 from its palette
-// entries, 16 and none as the ANSI 16 nearest its true colors. A transparent
+// entries, 16 and none as the ANSI 16 of its true colors' hues. A transparent
 // cell is the zero Cell; a background-mode cell's foreground stays unset.
 func (c DualCell) cell(colorMode terminal.ColorMode, mode RenderMode) terminal.Cell {
 	if c.Transparent {
