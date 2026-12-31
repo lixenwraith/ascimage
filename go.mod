@@ -3,8 +3,8 @@ module github.com/lixenwraith/ascimage
 go 1.27.4
 
 require (
-	github.com/lixenwraith/color v0.1.9
-	github.com/lixenwraith/terminal v0.15.0
+	github.com/lixenwraith/color v0.4.0
+	github.com/lixenwraith/terminal v0.51.0
 )
 
 require (
